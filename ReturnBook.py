@@ -1,6 +1,7 @@
+import tkinter as tk
 from tkinter import *
 from tkinter import ttk, messagebox
-import mysql.connector
+import pymysql  # Using pymysql to avoid sha2_password errors
 
 # ---------- THEME COLORS ----------
 COLOR_BG = "#f0f2f5"
@@ -13,22 +14,35 @@ COLOR_WARNING = "#f39c12"
 # Global variable to hold root to avoid reference errors
 root = None
 
-#----------go back --------------
+# ---------- DATABASE CONFIGURATION ----------
+DB_CONFIG = {
+    "host": "localhost",
+    "user": "root",
+    "password": "Sometimes@123",  # Your password
+    "database": "db_lms"          # Your database name
+}
+
+#---------- GO BACK --------------
 def go_back_to_managebooks():
-    # FIX: Destroy this window and call the init function of the previous window
     global root
-    root.destroy()
-    import ManageBooks 
-    ManageBooks.init_gui()
+    if root:
+        root.destroy()
+    try:
+        import ManageBooks 
+        ManageBooks.init_gui()
+    except ImportError:
+        messagebox.showerror("Error", "ManageBooks module not found.")
 
 # ---------- DATABASE CONNECTION ----------
 def connect_db():
-    return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="Sometimes@123",
-        database="db_lms"
-    )
+    try:
+        # PyMySQL handles modern auth plugins much better than older mysql-connector
+        conn = pymysql.connect(**DB_CONFIG)
+        return conn
+    except Exception as e:
+        print(f"❌ DATABASE CONNECTION FAILED: {e}", flush=True)
+        messagebox.showerror("Connection Error", f"Could not connect to database:\n{e}")
+        return None
 
 # ---------- CLEAR SEARCH ----------
 def clear_search():
@@ -43,12 +57,17 @@ def search_student():
         messagebox.showwarning("Input Error", "Enter student name to search")
         return
 
+    # Clear current table data
     for row in borrowed_table.get_children():
         borrowed_table.delete(row)
 
+    conn = connect_db()
+    if not conn:
+        return
+
     try:
-        conn = connect_db()
         cursor = conn.cursor()
+        # Query stays the same, PyMySQL uses %s for placeholders
         query = """
             SELECT 
                 bd.borrow_id,
@@ -74,10 +93,11 @@ def search_student():
             borrowed_table.insert("", END, values=row)
 
     except Exception as e:
-        messagebox.showerror("Error", str(e))
+        print(f"❌ SEARCH ERROR: {e}", flush=True)
+        messagebox.showerror("Search Error", str(e))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- RETURN BOOK ----------
 def return_book():
@@ -90,24 +110,27 @@ def return_book():
     if not confirm:
         return
 
-    item = borrowed_table.item(selected[0])["values"]
-    borrow_id = item[0]
+    item_values = borrowed_table.item(selected[0])["values"]
+    borrow_id = item_values[0]
+
+    conn = connect_db()
+    if not conn:
+        return
 
     try:
-        conn = connect_db()
         cursor = conn.cursor()
         query = "UPDATE borrowdetail SET return_date = CURDATE() WHERE borrow_id = %s"
         cursor.execute(query, (borrow_id,))
         conn.commit()
         
-        search_student() # Refresh table
         messagebox.showinfo("Success", "Book returned successfully")
+        search_student() # Refresh the list
 
     except Exception as e:
-        messagebox.showerror("Error", str(e))
+        messagebox.showerror("Error", f"Failed to update record: {e}")
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- GUI INITIALIZATION WRAPPER ----------
 def init_gui():
@@ -120,21 +143,24 @@ def init_gui():
     # Styling Treeview
     style = ttk.Style()
     style.theme_use("clam")
-    style.configure("Treeview", background="#ffffff", foreground="black", rowheight=30, fieldbackground="#ffffff", font=("Arial", 10))
+    style.configure("Treeview", background="#ffffff", foreground="black", 
+                    rowheight=30, fieldbackground="#ffffff", font=("Arial", 10))
     style.configure("Treeview.Heading", font=("Arial", 10, "bold"), background="#e1e1e1")
     style.map("Treeview", background=[('selected', COLOR_ACCENT)])
 
     # Header
     header = Frame(root, bg=COLOR_PRIMARY, height=70)
     header.pack(fill=X)
-    Label(header, text="RETURN BOOK MANAGEMENT", font=("Helvetica", 18, "bold"), fg="white", bg=COLOR_PRIMARY).pack(pady=15)
+    Label(header, text="RETURN BOOK MANAGEMENT", font=("Helvetica", 18, "bold"), 
+          fg="white", bg=COLOR_PRIMARY).pack(pady=15)
 
     # Main Container
     container = Frame(root, bg=COLOR_BG, padx=30, pady=20)
     container.pack(fill=BOTH, expand=True)
 
     # ---------- SEARCH SECTION ----------
-    search_section = LabelFrame(container, text=" Search Borrowed Books ", font=("Arial", 11, "bold"), bg=COLOR_BG, padx=15, pady=15)
+    search_section = LabelFrame(container, text=" Search Borrowed Books ", 
+                                font=("Arial", 11, "bold"), bg=COLOR_BG, padx=15, pady=15)
     search_section.pack(fill=X, pady=(0, 20))
 
     Label(search_section, text="Student Name:", font=("Arial", 10), bg=COLOR_BG).pack(side=LEFT, padx=5)
@@ -184,9 +210,11 @@ def init_gui():
 
     btn_config = {"font": ("Arial", 11, "bold"), "fg": "white", "width": 20, "pady": 8, "cursor": "hand2"}
 
-    # Back button on the left, Return button on the right for balanced UI
-    Button(footer_frame, text="⬅ BACK TO DASHBOARD", bg="#7f8c8d", command=go_back_to_managebooks, **btn_config).pack(side=LEFT)
-    Button(footer_frame, text="CONFIRM RETURN", bg=COLOR_DANGER, command=return_book, **btn_config).pack(side=RIGHT)
+    # Back button and Return button
+    Button(footer_frame, text="⬅ BACK TO DASHBOARD", bg="#7f8c8d", 
+           command=go_back_to_managebooks, **btn_config).pack(side=LEFT)
+    Button(footer_frame, text="CONFIRM RETURN", bg=COLOR_DANGER, 
+           command=return_book, **btn_config).pack(side=RIGHT)
 
     root.mainloop()
 

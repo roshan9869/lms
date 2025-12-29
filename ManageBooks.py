@@ -1,7 +1,7 @@
 from tkinter import *
 from tkinter import messagebox
 from tkinter import ttk
-import mysql.connector
+import pymysql  # Swapped from mysql.connector
 
 # ---------- THEME COLORS ----------
 COLOR_BG = "#f0f2f5"
@@ -11,13 +11,29 @@ COLOR_SUCCESS = "#27ae60"
 COLOR_DANGER = "#e74c3c"
 COLOR_WARNING = "#f39c12"
 
+# ---------- DATABASE CONFIGURATION ----------
+DB_CONFIG = {
+    "host": "localhost",
+    "user": "root",
+    "password": "Sometimes@123",
+    "database": "db_lms"
+}
+
+# ---------- DATABASE CONNECTION ----------
+def connect_db():
+    # Using pymysql to avoid caching_sha2_password issues
+    return pymysql.connect(**DB_CONFIG)
+
 # ---------- LOGOUT FUNCTION ----------
 def logout():
     confirm = messagebox.askyesno("Confirm Logout", "Are you sure you want to log out?")
     if confirm:
         root.destroy()
-        import First
-        First.main()
+        try:
+            import First
+            First.main()
+        except ImportError:
+            pass
 
 # ---------- SEARCH FUNCTION ----------
 def search_books():
@@ -25,6 +41,7 @@ def search_books():
     for row in book_table.get_children():
         book_table.delete(row)
     
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -34,11 +51,11 @@ def search_books():
         records = cursor.fetchall()
         for row in records:
             book_table.insert("", END, values=row)
-    except mysql.connector.Error as err:
+    except Exception as err:
         messagebox.showerror("Database Error", str(err))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- Clear Entries Function ----------
 def clear_entries():
@@ -87,15 +104,6 @@ def return_book():
     import ReturnBook
     ReturnBook.init_gui()
 
-# ---------- DATABASE CONNECTION ----------
-def connect_db():
-    return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="Sometimes@123",
-        database="db_lms"
-    )
-
 #--------------Delete book function---------------
 def delete_book():
     selected_item = book_table.selection()
@@ -106,6 +114,8 @@ def delete_book():
     if not confirm:
         return
     isbn = book_table.item(selected_item[0])["values"][0]
+    
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -113,11 +123,11 @@ def delete_book():
         conn.commit()
         messagebox.showinfo("Success", "Book deleted successfully")
         load_books()
-    except mysql.connector.Error as err:
+    except Exception as err:
         messagebox.showerror("Error", "The book has been borrowed and cannot be deleted")
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- UPDATE BOOK FUNCTION ----------
 def update_book():
@@ -135,6 +145,7 @@ def update_book():
         messagebox.showerror("Error", "All fields are required")
         return
 
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -143,16 +154,18 @@ def update_book():
         conn.commit()
         load_books()
         messagebox.showinfo("Success", "Book updated successfully")
-    except mysql.connector.Error as err:
+    except Exception as err:
         messagebox.showerror("Database Error", str(err))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- LOAD BOOKS INTO TABLE ----------
 def load_books():
     for row in book_table.get_children():
         book_table.delete(row)
+    
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -160,11 +173,11 @@ def load_books():
         records = cursor.fetchall()
         for row in records:
             book_table.insert("", END, values=row)
-    except mysql.connector.Error as err:
+    except Exception as err:
         messagebox.showerror("Database Error", str(err))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- ADD BOOK FUNCTION ----------
 def add_book():
@@ -194,6 +207,7 @@ def add_book():
 
     if not is_valid: return
 
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -203,11 +217,11 @@ def add_book():
         messagebox.showinfo("Success", "Book added successfully")
         clear_entries()
         load_books()
-    except mysql.connector.Error as err:
+    except Exception as err:
         messagebox.showerror("Database Error", str(err))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- GUI WINDOW ----------
 def init_gui():
@@ -216,7 +230,7 @@ def init_gui():
 
     root = Tk()
     root.title("Library Management System")
-    root.geometry("1100x780") # Increased height slightly for better fit
+    root.geometry("1100x780")
     root.configure(bg=COLOR_BG)
 
     style = ttk.Style()
@@ -234,11 +248,9 @@ def init_gui():
     form_frame = LabelFrame(left_frame, text=" Book Details ", font=("Arial", 11, "bold"), bg=COLOR_BG, padx=15, pady=5)
     form_frame.pack(fill=X)
 
-    # Mini Reset Button
     Button(form_frame, text="Reset", font=("Arial", 8), bg="#bdc3c7", fg="#2c3e50", 
            command=clear_entries, cursor="hand2", bd=0).grid(row=0, column=1, sticky=E)
 
-    # --- COMPACT GRID ---
     def add_compact_field(label_text, row_idx):
         Label(form_frame, text=label_text, font=("Arial", 9), bg=COLOR_BG).grid(row=row_idx, column=0, sticky=W, pady=(2,0))
         entry = Entry(form_frame, width=28, font=("Arial", 10))
@@ -252,7 +264,6 @@ def init_gui():
     entry_author, lbl_err_author = add_compact_field("Author:", 7)
     entry_quantity, lbl_err_qty = add_compact_field("Quantity:", 10)
 
-    # Actions Frame
     actions_frame = Frame(left_frame, bg=COLOR_BG)
     actions_frame.pack(pady=5, fill=X)
 
@@ -267,7 +278,6 @@ def init_gui():
     Button(actions_frame, text="RETURN BOOK PANEL", bg=COLOR_PRIMARY, command=return_book, **btn_config).pack(pady=3)
     Button(actions_frame, text="LOG OUT", bg="#7f8c8d", command=logout, **btn_config).pack(pady=(15, 0))
 
-    # Right Side
     right_frame = Frame(root, bg=COLOR_BG, padx=20, pady=20)
     right_frame.pack(side=RIGHT, fill=BOTH, expand=True)
 

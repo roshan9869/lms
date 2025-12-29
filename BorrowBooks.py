@@ -1,8 +1,16 @@
 from tkinter import *
 from tkinter import messagebox
 from tkinter import ttk
-import mysql.connector
+import pymysql  # Swapped from mysql.connector
 from datetime import date
+
+# ---------- DATABASE CONFIGURATION ----------
+DB_CONFIG = {
+    "host": "localhost",
+    "user": "root",
+    "password": "Sometimes@123",
+    "database": "db_lms"
+}
 
 def logout():
     confirm = messagebox.askyesno("Confirm Logout", "Are you sure you want to log out?")
@@ -23,18 +31,15 @@ mem_id_global = None
 
 # ---------- DATABASE CONNECTION ----------
 def connect_db():
-    return mysql.connector.connect(
-        host="localhost",
-        user="root",
-        password="Sometimes@123",
-        database="db_lms"
-    )
+    # Using pymysql to avoid caching_sha2_password issues
+    return pymysql.connect(**DB_CONFIG)
 
 #------------show borrowed books-----------
 def show_borrowed_books(mem_id):
     for row in borrowed_table.get_children():
         borrowed_table.delete(row)
 
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -51,14 +56,15 @@ def show_borrowed_books(mem_id):
 
         for row in records:
             title, borrow_date = row
+            # borrow_date from DB might be a datetime object or date object
             borrowed_days = (today - borrow_date).days
             borrowed_table.insert("", END, values=(title, borrow_date, borrowed_days))
 
-    except mysql.connector.Error as err:
+    except Exception as err:
         messagebox.showerror("Database Error", str(err))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 #--------back to login jane code---------
 def go_back():
@@ -71,6 +77,7 @@ def search_books(event=None):
     for row in book_table.get_children():
         book_table.delete(row)
 
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -87,11 +94,11 @@ def search_books(event=None):
         records = cursor.fetchall()
         for row in records:
             book_table.insert("", END, values=row)
-    except mysql.connector.Error as err:
+    except Exception as err:
         messagebox.showerror("Database Error", str(err))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 def start(mem_id):
     global mem_id_global
@@ -110,6 +117,7 @@ def borrow_book():
     isbn = book_data[0]
     book_name = book_data[1]
 
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -125,13 +133,14 @@ def borrow_book():
     except Exception as e:
         messagebox.showerror("Database Error", str(e))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- LOAD BOOKS INTO TABLE ----------
 def load_books():
     for row in book_table.get_children():
         book_table.delete(row)
+    conn = None
     try:
         conn = connect_db()
         cursor = conn.cursor()
@@ -146,11 +155,11 @@ def load_books():
         records = cursor.fetchall()
         for row in records:
             book_table.insert("", END, values=row)
-    except mysql.connector.Error as err:
+    except Exception as err:
         messagebox.showerror("Database Error", str(err))
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
 
 # ---------- GUI WINDOW ----------
 def init_GUI():
